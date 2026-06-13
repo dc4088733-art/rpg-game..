@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2D Action RPG Arena</title>
+    <style>
+        body { background-color: #0b0f19; color: #f8fafc; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; overflow: hidden; user-select: none; }
+        .hud { display: flex; justify-content: space-around; width: 600px; background: #1e293b; padding: 10px; border-radius: 8px 8px 0 0; border: 1px solid #334155; font-weight: bold; font-size: 14px; box-sizing: border-box; }
+        canvas { background-color: #111827; border: 2px solid #334155; border-top: none; border-radius: 0 0 8px 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        .controls-tip { margin-top: 10px; font-size: 12px; color: #94a3b8; letter-spacing: 0.5px; text-transform: uppercase; }
+    </style>
+</head>
+<body>
+
+<div class="hud">
+    <div style="color:#ef4444;">❤️ HP: <span id="hpDisplay">100</span></div>
+    <div style="color:#3b82f6;">⭐ LVL: <span id="lvlDisplay">1</span></div>
+    <div style="color:#fbbf24;">🪙 GOLD: <span id="goldDisplay">0</span></div>
+</div>
+
+<canvas id="gameCanvas" width="600" height="400"></canvas>
+
+<div class="controls-tip">Move: [WASD / Arrows] &nbsp;|&nbsp; Attack: [Spacebar]</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // Game Objects
+    let player = { x: 300, y: 200, size: 16, speed: 4, hp: 100, maxHp: 100, lvl: 1, xp: 0, nextXp: 50, gold: 0, isAttacking: false, attackTimer: 0 };
+    let enemies = [];
+    let particles = [];
+    let lootItems = [];
+    let keys = {};
+
+    // Track Player Inputs
+    window.addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; if(e.key === " ") playerActionAttack(); });
+    window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+    function spawnEnemy() {
+        if (enemies.length >= 5) return;
+        enemies.push({
+            x: Math.random() < 0.5 ? 0 : canvas.width,
+            y: Math.random() * canvas.height,
+            size: 14,
+            speed: 1 + Math.random() * player.lvl * 0.3,
+            hp: 20 + (player.lvl * 10),
+            maxHp: 20 + (player.lvl * 10)
+        });
+    }
+    setInterval(spawnEnemy, 2000);
+
+    function playerActionAttack() {
+        if (player.isAttacking) return;
+        player.isAttacking = true;
+        player.attackTimer = 10; // Frames animation lasts
+
+        // Check weapon swing radius impact on active foes
+        enemies.forEach((enemy, idx) => {
+            let dx = enemy.x - player.x;
+            let dy = enemy.y - player.y;
+            let distance = Math.sqrt(dx * dx + dy * dy);
+            
+            if (distance < 50) { // Attack Reach Range
+                enemy.hp -= 15 + (player.lvl * 3);
+                createSparks(enemy.x, enemy.y, "#ef4444");
+
+                if (enemy.hp <= 0) {
+                    // Enemy Slain rewards
+                    player.gold += 5;
+                    player.xp += 15;
+                    lootItems.push({ x: enemy.x, y: enemy.y, size: 8 });
+                    enemies.splice(idx, 1);
+                    checkLevelUp();
+                }
+            }
+        });
+    }
+
+    function createSparks(x, y, color) {
+        for(let i=0; i<8; i++) {
+            particles.push({ x: x, y: y, vx: (Math.random()-0.5)*6, vy: (Math.random()-0.5)*6, alpha: 1, color: color });
+        }
+    }
+
+    function checkLevelUp() {
+        if (player.xp >= player.nextXp) {
+            player.xp -= player.nextXp;
+            player.lvl++;
+            player.nextXp = Math.round(player.nextXp * 1.5);
+            player.maxHp += 20;
+            player.hp = player.maxHp;
+            createSparks(player.x, player.y, "#a855f7");
+        }
+    }
+
+    // Engine Core Game Tick Loop
+    function gameLoop() {
+        update();
+        render();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function update() {
+        // Player Position Movement Physics Execution
+        if (keys["w"] || keys["arrowup"]) player.y = Math.max(player.size, player.y - player.speed);
+        if (keys["s"] || keys["arrowdown"]) player.y = Math.min(canvas.height - player.size, player.y + player.speed);
+        if (keys["a"] || keys["arrowleft"]) player.x = Math.max(player.size, player.x - player.speed);
+        if (keys["d"] || keys["arrowright"]) player.x = Math.min(canvas.width - player.size, player.x + player.speed);
+
+        if (player.isAttacking) {
+            player.attackTimer--;
+            if (player.attackTimer <= 0) player.isAttacking = false;
+        }
+
+        // Enemy AI Mechanics (Chases Player Character)
+        enemies.forEach((enemy, idx) => {
+            let dx = player.x - enemy.x;
+            let dy = player.y - enemy.y;
+            let dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist > 10) {
+                enemy.x += (dx / dist) * enemy.speed;
+                enemy.y += (dy / dist) * enemy.speed;
+            }
+
+            // Hit collision detection against player asset boundaries
+            if (dist < player.size + enemy.size) {
+                player.hp -= 0.2; // Continuous damage over time frame steps
+                if (player.hp <= 0) {
+                    player.hp = 0;
+                    alert("GAME OVER! You reached level " + player.lvl);
+                    player.hp = 100; player.lvl = 1; player.xp = 0; player.gold = 0; enemies = []; lootItems = [];
+                }
+            }
+        });
+
+        // Loot Magnet Gathering Collision
+        lootItems.forEach((loot, idx) => {
+            let dx = player.x - loot.x;
+            let dy = player.y - loot.y;
+            if (Math.sqrt(dx * dx + dy * dy) < player.size + loot.size) {
+                createSparks(loot.x, loot.y, "#fbbf24");
+                lootItems.splice(idx, 1);
+            }
+        });
+
+        // Particle Decay Vectors processing
+        particles.forEach((p, idx) => {
+            p.x += p.vx; p.y += p.vy; p.alpha -= 0.04;
+            if (p.alpha <= 0) particles.splice(idx, 1);
+        });
+
+        // Sync values to HUD nodes HTML interface elements
+        document.getElementById("hpDisplay").innerText = Math.round(player.hp);
+        document.getElementById("lvlDisplay").innerText = player.lvl;
+        document.getElementById("goldDisplay").innerText = player.gold;
+    }
+
+    function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Map Grid Details
+        ctx.strokeStyle = "#1f2937"; ctx.lineWidth = 1;
+        for(let i=0; i<canvas.width; i+=40) { ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,canvas.height); ctx.stroke(); }
+        for(let j=0; j<canvas.height; j+=40) { ctx.beginPath(); ctx.moveTo(0,j); ctx.lineTo(canvas.width,j); ctx.stroke(); }
+
+        // Draw Loot Gold Gems
+        lootItems.forEach(loot => {
+            ctx.fillStyle = "#fbbf24"; ctx.beginPath();
+            ctx.arc(loot.x, loot.y, loot.size/2, 0, Math.PI*2); ctx.fill();
+        });
+
+        // Draw Enemies 
+        enemies.forEach(enemy => {
+            ctx.fillStyle = "#f87171"; ctx.beginPath();
+            ctx.arc(enemy.x, enemy.y, enemy.size, 0, Math.PI*2); ctx.fill();
+            // Enemy miniature sub health bars rendering
+            ctx.fillStyle = "#475569"; ctx.fillRect(enemy.x - 15, enemy.y - 22, 30, 4);
+            ctx.fillStyle = "#ef4444"; ctx.fillRect(enemy.x - 15, enemy.y - 22, (enemy.hp / enemy.maxHp) * 30, 4);
+        });
+
+        // Draw Combat Attack Swing Radius Indicator FX
+        if (player.isAttacking) {
+            ctx.fillStyle = "rgba(255, 255, 255, 0.15)"; ctx.beginPath();
+            ctx.arc(player.x, player.y, 45, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.4)"; ctx.lineWidth = 2; ctx.stroke();
+        }
+
+        // Draw Player Character Object Layer
+        ctx.fillStyle = "#3b82f6"; ctx.beginPath();
+        ctx.arc(player.x, player.y, player.size, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 2; ctx.stroke();
+
+        // Draw Hit Particle Sparks SFX layer
+        particles.forEach(p => {
+            ctx.globalAlpha = p.alpha; ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y, 3, 3);
+        });
+        ctx.globalAlpha = 1.0; // Clear modifier settings profile defaults
+    }
+
+    // Initialize Game Loops
+    gameLoop();
+</script>
+
+</body>
+</html>
